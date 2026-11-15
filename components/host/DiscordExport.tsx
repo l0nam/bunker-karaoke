@@ -4,14 +4,7 @@ import { useState } from "react";
 import { buildQueueMessages } from "@/lib/discord";
 import { notifyError, notifySuccess } from "@/components/ui/toast";
 import type { QueueEntry } from "@/types/queue";
-import { ChatIcon, CopyIcon } from "@phosphor-icons/react";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "../ui/card";
+import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
 import { Button } from "../ui/button";
 
 interface Props {
@@ -20,6 +13,7 @@ interface Props {
   singing: QueueEntry | null;
 }
 
+/** Содержимое диалога «Discord»: готовые сообщения с пингами и кнопкой копирования. */
 export function DiscordExport({ main, repeat, singing }: Props) {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const messages = buildQueueMessages(main, repeat, singing);
@@ -36,42 +30,39 @@ export function DiscordExport({ main, repeat, singing }: Props) {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <ChatIcon className="size-4" weight="bold" /> Сообщения для Discord
-        </CardTitle>
-        <CardDescription>
-          Текст уже с пингами (если указан discord id). Если очередь длинная,
-          она разбивается на несколько сообщений.
-        </CardDescription>
-      </CardHeader>
+    <div className="flex min-w-0 flex-col gap-3">
+      <p className="text-sm text-muted-foreground">
+        Текст уже с пингами, если указан Discord ID. Длинная очередь
+        разбивается на несколько сообщений.
+      </p>
 
-      <CardContent>
-        {messages.map((message, i) => (
-          <article
-            key={i}
-            className="overflow-hidden rounded-lg bg-background ring-1 ring-foreground/20"
-          >
-            <header className="flex items-center justify-between gap-3 border-b border-foreground/20 px-4 py-2.5 text-xs">
-              <span className="tabular-nums">
-                Сообщение {i + 1} из {messages.length} · {message.length}/2000
-              </span>
-              <Button
-                onClick={() => copy(message, i)}
-                variant="secondary"
-                size="sm"
-              >
+      {messages.map((message, i) => (
+        <article
+          key={i}
+          className="overflow-hidden rounded-lg bg-background ring-1 ring-foreground/15"
+        >
+          <header className="flex items-center justify-between gap-3 border-b px-3 py-2 text-xs text-muted-foreground">
+            <span className="tabular-nums">
+              Сообщение {i + 1} из {messages.length} · {message.length}/2000
+            </span>
+            <Button
+              onClick={() => copy(message, i)}
+              variant="secondary"
+              size="sm"
+            >
+              {copiedIndex === i ? (
+                <CheckIcon weight="bold" />
+              ) : (
                 <CopyIcon weight="bold" />
-                {copiedIndex === i ? "Скопировано" : "Скопировать"}
-              </Button>
-            </header>
-            <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap wrap-break-word p-4 font-sans text-sm leading-relaxed text-zinc-200">
-              {message}
-            </pre>
-          </article>
-        ))}
-      </CardContent>
-    </Card>
+              )}
+              {copiedIndex === i ? "Скопировано" : "Скопировать"}
+            </Button>
+          </header>
+          <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap wrap-break-word p-3 font-sans text-sm leading-relaxed">
+            {message}
+          </pre>
+        </article>
+      ))}
+    </div>
   );
 }

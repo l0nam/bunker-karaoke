@@ -3,13 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ChatIcon,
+  PauseIcon,
+  PlayIcon,
   SignOutIcon,
-  SkipForwardIcon,
-  TrashIcon,
-  MicrophoneStageIcon,
-  MusicNotesSimpleIcon,
-  PowerIcon,
   StopIcon,
+  TrashIcon,
 } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
 import { useQueue } from "@/hooks/useQueue";
@@ -18,22 +17,19 @@ import {
   AddEntryForm,
   type AddEntryInput,
 } from "@/components/host/AddEntryForm";
-import { songLabel } from "@/lib/song";
 import { QueueColumn } from "@/components/host/QueueColumn";
+import { NowSinging } from "@/components/host/NowSinging";
 import { DiscordExport } from "@/components/host/DiscordExport";
+import { ConfirmDialog } from "@/components/host/ConfirmDialog";
 import type { QueueEntry, QueueType } from "@/types/queue";
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "../ui/card";
 import { Button } from "../ui/button";
-import { Kbd } from "../ui/kbd";
-import { TrackCover } from "../TrackCover";
-import { YoutubePlayback } from "@/components/YoutubePlayback";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "../ui/dialog";
 import { ThemeToggle } from "../ThemeToggle";
 
 export function QueuePanel() {
@@ -50,6 +46,15 @@ export function QueuePanel() {
     refresh,
   } = useQueue();
   const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<"finish" | "clear" | null>(null);
+  const [freshId, setFreshId] = useState<string | null>(null);
+
+  // Подсветка только что добавленной записи гаснет сама.
+  useEffect(() => {
+    if (!freshId) return;
+    const t = setTimeout(() => setFreshId(null), 3000);
+    return () => clearTimeout(t);
+  }, [freshId]);
 
   const run = useCallback(
     async (action: () => Promise<string | void>): Promise<boolean> => {
@@ -73,25 +78,19 @@ export function QueuePanel() {
     () =>
       run(async () => {
         await api("/api/queue", "PATCH", { action: "start-session" });
-        return "Вечер начат — караоке в эфире";
+        return "Вечер начат, караоке в эфире";
       }),
     [run],
   );
 
-  const finishSession = useCallback(() => {
-    if (
-      !window.confirm(
-        "Завершить вечер? Все неисполненные записи сохранятся в архиве, а текущая очередь будет очищена.",
-      )
-    ) {
-      return;
-    }
-
-    return run(async () => {
-      await api("/api/queue", "PATCH", { action: "finish-session" });
-      return "Вечер завершён. История сохранена.";
-    });
-  }, [run]);
+  const finishSession = useCallback(
+    () =>
+      run(async () => {
+        await api("/api/queue", "PATCH", { action: "finish-session" });
+        return "Вечер завершён. История сохранена.";
+      }),
+    [run],
+  );
 
   const toggleKaraoke = useCallback(
     () =>
@@ -122,6 +121,7 @@ export function QueuePanel() {
           song_youtube_id: input.song_youtube_id || null,
           queue_type: input.queue_type,
         });
+        setFreshId(entry.id);
         return `Добавлен(а): ${input.nickname} · ${entry.queue_type === "repeat" ? "повторная" : "основная"} очередь`;
       }),
     [run],
@@ -186,18 +186,14 @@ export function QueuePanel() {
     [run],
   );
 
-  const clearAll = useCallback(() => {
-    const confirmation = session
-      ? "Очистить текущую очередь? История исполненных песен сохранится, а оставшиеся записи текущего вечера попадут в архив как неисполненные."
-      : "Очистить подготовленную очередь? Она ещё не привязана к вечеру и не попадёт в архив.";
-
-    if (!window.confirm(confirmation)) return;
-
-    return run(async () => {
-      await api("/api/queue", "DELETE");
-      return "Очередь очищена, история сохранена";
-    });
-  }, [run, session]);
+  const clearAll = useCallback(
+    () =>
+      run(async () => {
+        await api("/api/queue", "DELETE");
+        return "Очередь очищена, история сохранена";
+      }),
+    [run],
+  );
 
   async function logout() {
     try {
@@ -209,200 +205,259 @@ export function QueuePanel() {
     }
   }
 
+  // Горячие клавиши: N / Т - следующий, A / Ф или "/" - фокус на поле ника.
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      const tag = (e.target as HTMLElement | null)?.tagName;
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (
-        (e.key.toLowerCase() === "n" || e.key.toLowerCase() === "т") &&
-        !busy &&
-        isActive &&
-        session
-      ) {
-        e.preventDefault();
-        next();
+      if (el?.isContentEditable) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+
+      const key = e.key.toLowerCase();
+
+      if ((key === "n" || key === "т") && !e.repeat) {
+        if (!busy && isActive && session) {
+          e.preventDefault();
+          next();
+        }
+        return;
+      }
+
+      if (key === "a" || key === "ф" || key === "/") {
+        const input = document.getElementById("nickname-input");
+        if (input) {
+          e.preventDefault();
+          input.focus();
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [next, busy, isActive, session]);
 
+  const upNext = main[0] ?? repeat[0] ?? null;
+  const startedAt = session
+    ? new Date(session.started_at).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
+
   return (
-    <main className="mx-auto flex min-h-svh w-full max-w-7xl flex-col gap-3 px-4 py-6 sm:px-6 sm:py-10">
-      {/* Шапка */}
-      <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <CardTitle className="font-bold text-2xl">Панель ведущего</CardTitle>
-          <CardAction className="flex flex-wrap items-center gap-2">
-            <ThemeToggle />
-            {session ? (
+    <div className="min-h-svh bg-background">
+      {/* Верхняя панель: статус вечера и редкие действия */}
+      <header className="sticky top-0 z-40 border-b bg-background">
+        <div className="mx-auto flex w-full max-w-375 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <h1 className="font-heading text-lg font-bold sm:text-xl">
+              Панель ведущего
+            </h1>
+            <StatusPill hasSession={!!session} isActive={isActive} />
+            {startedAt && (
+              <span className="hidden text-sm tabular-nums text-muted-foreground sm:inline">
+                с {startedAt}
+              </span>
+            )}
+          </div>
+
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Dialog>
+              <DialogTrigger
+                render={
+                  <Button variant="outline" size="sm">
+                    <ChatIcon weight="bold" />
+                    Discord
+                  </Button>
+                }
+              />
+              <DialogContent className="sm:max-w-2xl">
+                <DialogHeader>
+                  <DialogTitle className="text-lg font-bold">
+                    Сообщения для Discord
+                  </DialogTitle>
+                </DialogHeader>
+                <DiscordExport main={main} repeat={repeat} singing={singing} />
+              </DialogContent>
+            </Dialog>
+
+            {session && (
               <>
                 <Button
                   onClick={toggleKaraoke}
                   disabled={busy || loading}
-                  variant={isActive ? "secondary" : "default"}
+                  variant="outline"
+                  size="sm"
                 >
-                  <PowerIcon weight="bold" />
-                  {isActive ? "Приостановить караоке" : "Возобновить караоке"}
+                  {isActive ? (
+                    <PauseIcon weight="bold" />
+                  ) : (
+                    <PlayIcon weight="bold" />
+                  )}
+                  {isActive ? "Пауза" : "Продолжить"}
                 </Button>
+
                 <Button
-                  onClick={finishSession}
+                  onClick={() => setConfirm("finish")}
                   disabled={busy || loading}
-                  variant="destructive"
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
                 >
                   <StopIcon weight="bold" />
                   Завершить вечер
                 </Button>
               </>
-            ) : (
-              <Button onClick={startSession} disabled={busy || loading}>
-                <MicrophoneStageIcon weight="bold" />
-                Начать вечер
-              </Button>
             )}
-            <Button onClick={clearAll} disabled={busy} variant="secondary">
-              <TrashIcon weight="bold" /> Очистить очередь
+
+            <span className="mx-1 hidden h-5 w-px bg-border sm:block" />
+
+            <Button
+              onClick={() => setConfirm("clear")}
+              disabled={busy}
+              variant="outline"
+              size="sm"
+              title="Очистить очередь"
+              aria-label="Очистить очередь"
+              className="px-2"
+            >
+              <TrashIcon weight="bold" />
             </Button>
-            <Button onClick={logout} variant="destructive">
-              <SignOutIcon weight="bold" /> Выйти
+            <ThemeToggle />
+            <Button
+              onClick={logout}
+              variant="outline"
+              size="sm"
+              title="Выйти"
+              aria-label="Выйти"
+              className="px-2"
+            >
+              <SignOutIcon weight="bold" />
             </Button>
-          </CardAction>
-        </CardHeader>
-        <CardContent className="pt-0 text-sm text-muted-foreground">
-          {session ? (
-            <p>
-              Текущий вечер начат{" "}
-              {new Date(session.started_at).toLocaleString()}
-              {!isActive ? " · Караоке на паузе" : " · LIVE"}
-            </p>
-          ) : (
-            <p>
-              Вечер ещё не начат. Можно заранее подготовить очередь — она
-              сохранится после запуска.
-            </p>
-          )}
-        </CardContent>
-      </Card>
-
-      {error && (
-        <div className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive ring-1 ring-destructive/30">
-          {error}
+          </div>
         </div>
-      )}
+      </header>
 
-      <div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(280px,0.9fr)_minmax(320px,1fr)_minmax(280px,0.9fr)]">
-        {/* Левая колонка: сейчас поёт и добавление */}
-        <div className="flex flex-col gap-3">
-          <Card className="bg-linear-to-br from-pink-600/30 via-fuchsia-600/10 to-violet-600/20 bg-transparent ring-pink-500/30">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <MicrophoneStageIcon className="size-4" weight="bold" /> Сейчас
-                поёт
-              </CardTitle>
-            </CardHeader>
+      <main className="mx-auto flex w-full max-w-375 flex-col gap-4 px-4 py-4 sm:px-6">
+        {error && (
+          <div className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive ring-1 ring-destructive/30">
+            {error}
+          </div>
+        )}
 
-            <CardContent>
-              {loading ? (
-                <div className="h-13 w-full animate-pulse rounded-md bg-white/10" />
-              ) : !session ? (
-                <p className="text-muted-foreground text-xl">
-                  Вечер ещё не начат
-                </p>
-              ) : !isActive ? (
-                <p className="text-muted-foreground text-xl">
-                  Караоке приостановлено
-                </p>
-              ) : singing ? (
-                <div className="flex flex-wrap items-center gap-4">
-                  {singing.song_cover && (
-                    <TrackCover
-                      src={singing.song_cover}
-                      title={singing.song}
-                      artist={singing.song_artist}
-                      size="sm"
-                    />
-                  )}
-                  <div className="min-w-0">
-                    <p className="text-2xl font-heading font-bold sm:text-3xl">
-                      {singing.nickname}
-                    </p>
+        <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(340px,420px)_minmax(0,1fr)] lg:items-start">
+          {/* Слева рабочая зона: сцена и быстрый ввод, остаётся на виду при прокрутке */}
+          {/* [&>*]:shrink-0 — карточки не сжимаются, при нехватке высоты прокручивается колонка */}
+          <div className="flex flex-col gap-4 lg:sticky lg:top-10 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:overscroll-contain lg:px-1 lg:pb-1 *:shrink-0!">
+            <NowSinging
+              loading={loading}
+              hasSession={!!session}
+              isActive={isActive}
+              singing={singing}
+              upNext={upNext}
+              busy={busy}
+              onNext={next}
+              onStart={startSession}
+              onResume={toggleKaraoke}
+            />
 
-                    {songLabel(singing) && (
-                      <p className="flex items-center gap-2">
-                        <MusicNotesSimpleIcon
-                          className="size-4 shrink-0"
-                          weight="bold"
-                        />{" "}
-                        {songLabel(singing)}
-                      </p>
-                    )}
-                  </div>
-                  {singing.song_youtube_id && (
-                    <YoutubePlayback
-                      className="w-full"
-                      videoId={singing.song_youtube_id}
-                      title={singing.song}
-                      artist={singing.song_artist}
-                    />
-                  )}
-                </div>
-              ) : (
-                <p className="text-muted-foreground text-xl">Никто не поёт</p>
-              )}
-            </CardContent>
+            <AddEntryForm
+              hasSungBefore={hasSungBefore}
+              onAdd={addOne}
+              onBulkAdd={addMany}
+              busy={busy}
+            />
+          </div>
 
-            <CardFooter>
-              <Button
-                className="w-full"
-                size="lg"
-                variant="white"
-                onClick={next}
-                disabled={busy || loading || !isActive || !session}
-              >
-                <SkipForwardIcon weight="bold" /> Следующий <Kbd>N</Kbd>
-              </Button>
-            </CardFooter>
-          </Card>
+          {/* Справа очереди рядом, чтобы видеть обе сразу */}
+          <div className="grid min-w-0 gap-4 xl:grid-cols-2 xl:items-start">
+            <QueueColumn
+              title="Основная очередь"
+              hint="Первые выступления, идут раньше повторных."
+              emptyText="Пока никого. Введи ник слева и нажми Enter."
+              items={main}
+              busy={busy}
+              moveTo="repeat"
+              highlightFirst
+              freshId={freshId}
+              onShift={shift}
+              onMove={move}
+              onRemove={remove}
+            />
 
-          <AddEntryForm
-            hasSungBefore={hasSungBefore}
-            onAdd={addOne}
-            onBulkAdd={addMany}
-            busy={busy}
-          />
+            <QueueColumn
+              title="Повторные"
+              hint="Вызываются, когда основная очередь пуста."
+              emptyText="Повторных участников нет."
+              items={repeat}
+              busy={busy}
+              moveTo="main"
+              highlightFirst={main.length === 0}
+              freshId={freshId}
+              onShift={shift}
+              onMove={move}
+              onRemove={remove}
+            />
+          </div>
         </div>
+      </main>
 
-        {/* Середина: очереди */}
-        <div className="flex flex-col gap-3 lg:col-span-1">
-          <QueueColumn
-            title="Основная очередь"
-            hint="Первые выступления. Идут раньше повторных."
-            items={main}
-            busy={busy}
-            moveTo="repeat"
-            onShift={shift}
-            onMove={move}
-            onRemove={remove}
-          />
+      <ConfirmDialog
+        open={confirm === "finish"}
+        onOpenChange={(open) => !open && setConfirm(null)}
+        title="Завершить вечер?"
+        description="Неисполненные записи сохранятся в архиве, текущая очередь будет очищена."
+        confirmLabel="Завершить вечер"
+        tone="destructive"
+        busy={busy}
+        onConfirm={finishSession}
+      />
 
-          <QueueColumn
-            title="Повторные участники"
-            hint="Вызываются, только когда основная очередь пуста."
-            items={repeat}
-            busy={busy}
-            moveTo="main"
-            onShift={shift}
-            onMove={move}
-            onRemove={remove}
-          />
-        </div>
+      <ConfirmDialog
+        open={confirm === "clear"}
+        onOpenChange={(open) => !open && setConfirm(null)}
+        title="Очистить очередь?"
+        description={
+          session
+            ? "История исполненных песен сохранится, а оставшиеся записи этого вечера попадут в архив как неисполненные."
+            : "Очередь ещё не привязана к вечеру, поэтому в архив она не попадёт."
+        }
+        confirmLabel="Очистить"
+        tone="destructive"
+        busy={busy}
+        onConfirm={clearAll}
+      />
+    </div>
+  );
+}
 
-        {/* Правая колонка: Discord */}
-        <div className="lg:col-span-1">
-          <DiscordExport main={main} repeat={repeat} singing={singing} />
-        </div>
-      </div>
-    </main>
+function StatusPill({
+  hasSession,
+  isActive,
+}: {
+  hasSession: boolean;
+  isActive: boolean;
+}) {
+  if (!hasSession) {
+    return (
+      <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+        Вечер не начат
+      </span>
+    );
+  }
+
+  if (!isActive) {
+    return (
+      <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-foreground">
+        Пауза
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+      <span className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
+      В эфире
+    </span>
   );
 }

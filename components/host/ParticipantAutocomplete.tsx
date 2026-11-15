@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { useDebouncedSearch } from "@/hooks/useDebouncedSearch";
 import { Spinner } from "../ui/spinner";
 import { Input } from "../ui/input";
+import { Badge } from "../ui/badge";
 
 interface Participant {
   id: string;
@@ -30,6 +31,10 @@ interface Props {
   value: string;
   onValueChange: (value: string) => void;
   onDiscordIdChange: (value: string) => void;
+  /** Вызывается после выбора участника из списка (например, чтобы перейти к полю песни). */
+  onPick?: () => void;
+  /** Помечает в подсказках тех, кто уже выступал в этот вечер. */
+  hasSungBefore?: (nickname: string) => boolean;
   inputRef?: Ref<HTMLInputElement>;
 }
 
@@ -39,6 +44,8 @@ export function ParticipantAutocomplete({
   value,
   onValueChange,
   onDiscordIdChange,
+  onPick,
+  hasSungBefore,
   inputRef,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -57,6 +64,7 @@ export function ParticipantAutocomplete({
     onValueChange(item.nickname);
     onDiscordIdChange(item.discord_id ?? "");
     setOpen(false);
+    onPick?.();
   }
 
   function handleInputChange(next: string, details: { reason: string }) {
@@ -93,7 +101,7 @@ export function ParticipantAutocomplete({
       >
         <div className="relative w-full">
           <span className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-muted-foreground">
-            <UserCircleIcon className="size-4.5" weight="bold" />
+            <UserCircleIcon className="size-5" weight="bold" />
           </span>
 
           <Autocomplete.Input
@@ -101,8 +109,10 @@ export function ParticipantAutocomplete({
               <Input
                 ref={inputRef}
                 id="nickname-input"
-                placeholder="Начни вводить никнейм..."
-                className="h-10 w-full pl-10 pr-10"
+                autoComplete="off"
+                autoFocus
+                placeholder="Например, lonam"
+                className="h-11 w-full pl-10 pr-10 text-base"
               />
             }
           />
@@ -116,28 +126,28 @@ export function ParticipantAutocomplete({
 
         <Autocomplete.Portal>
           <Autocomplete.Positioner sideOffset={6} className="z-50 outline-none">
-            <Autocomplete.Popup className="w-(--anchor-width) overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg">
-              <Autocomplete.Empty className="flex items-center justify-center gap-2 text-center text-sm text-muted-foreground">
+            <Autocomplete.Popup className="w-(--anchor-width) overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg">
+              <Autocomplete.Empty className="flex items-center justify-center gap-2 px-3 py-3 text-center text-sm text-muted-foreground empty:hidden">
                 {loading ? (
                   <>
                     <Spinner className="size-4" />
                     Ищем участников...
                   </>
                 ) : (
-                  "Участник не найден. Можно записать новый ник."
+                  "Такого участника нет. Запишем как нового."
                 )}
               </Autocomplete.Empty>
 
-              <Autocomplete.List className="max-h-80 overflow-y-auto">
+              <Autocomplete.List className="max-h-72 overflow-y-auto">
                 {(item: Participant) => (
                   <Autocomplete.Item
                     key={item.id}
                     value={item}
                     onClick={() => pick(item)}
-                    className="flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 outline-none data-highlighted:bg-accent"
+                    className="flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-2 outline-none data-highlighted:bg-accent"
                   >
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted ring-1 ring-foreground/20 text-muted-foreground">
-                      <UserCircleIcon className="size-5" weight="bold" />
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-background text-sm font-semibold uppercase text-muted-foreground">
+                      {item.nickname.slice(0, 1)}
                     </span>
 
                     <span className="min-w-0 flex-1">
@@ -147,10 +157,14 @@ export function ParticipantAutocomplete({
 
                       <span className="block truncate text-xs text-muted-foreground">
                         {item.discord_id
-                          ? `Discord ID: ${item.discord_id}`
-                          : "Discord ID не указан"}
+                          ? `Discord ${item.discord_id}`
+                          : "Без Discord ID"}
                       </span>
                     </span>
+
+                    {hasSungBefore?.(item.nickname) && (
+                      <Badge variant="secondary">уже пел(а)</Badge>
+                    )}
                   </Autocomplete.Item>
                 )}
               </Autocomplete.List>

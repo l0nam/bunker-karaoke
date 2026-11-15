@@ -1,29 +1,35 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { UserPlusIcon, UsersIcon } from "@phosphor-icons/react";
+import Link from "next/link";
+import {
+  CaretDownIcon,
+  UserPlusIcon,
+  UsersIcon,
+  XIcon,
+} from "@phosphor-icons/react";
 import { notifyError } from "@/components/ui/toast";
 import { parseYouTubeVideoId, youtubeSearchUrl } from "@/lib/youtube";
-import Link from "next/link";
 import { SongAutocomplete } from "@/components/host/SongAutocomplete";
 import type { QueueChoice, QueueType, Track } from "@/types/queue";
-import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
-import { Input } from "../ui/input";
 import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "../ui/dialog";
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "../ui/card";
+import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
-import { Button } from "../ui/button";
+import { Button, buttonVariants } from "../ui/button";
+import { Kbd } from "../ui/kbd";
 import { Field, FieldContent, FieldLabel } from "../ui/field";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
 import { ParticipantAutocomplete } from "./ParticipantAutocomplete";
+import { cn } from "cn";
 
 type Choice = "auto" | QueueType;
+type Mode = "single" | "bulk";
 
 export interface AddEntryInput {
   nickname: string;
@@ -50,32 +56,62 @@ const DISCORD_ID = /^\d{15,25}$/;
 
 export function AddEntryForm({ hasSungBefore, onAdd, onBulkAdd, busy }: Props) {
   const nicknameRef = useRef<HTMLInputElement>(null);
+  const songRef = useRef<HTMLInputElement>(null);
+
+  const [mode, setMode] = useState<Mode>("single");
   const [nickname, setNickname] = useState("");
   const [discordId, setDiscordId] = useState("");
   const [song, setSong] = useState("");
   const [track, setTrack] = useState<Track | null>(null);
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [choice, setChoice] = useState<Choice>("auto");
+  const [extrasOpen, setExtrasOpen] = useState(false);
   const [bulk, setBulk] = useState("");
 
   const trimmed = nickname.trim();
+  const id = discordId.trim();
+  const url = youtubeUrl.trim();
   const youtubeVideoId = parseYouTubeVideoId(youtubeUrl);
-  const youtubeSearchTerm = [track?.artist, track?.title ?? song.trim(), "караоке"]
+
+  const discordInvalid = id !== "" && !DISCORD_ID.test(id);
+  const youtubeInvalid = url !== "" && !youtubeVideoId;
+  const extrasCount = (id ? 1 : 0) + (url ? 1 : 0);
+  const showExtras = extrasOpen || discordInvalid || youtubeInvalid;
+
+  const youtubeSearchTerm = [
+    track?.artist,
+    track?.title ?? song.trim(),
+    "караоке",
+  ]
     .filter(Boolean)
     .join(" ");
   const suggestRepeat = trimmed !== "" && hasSungBefore(trimmed);
+
+  const bulkNames = bulk
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  function focusSong() {
+    requestAnimationFrame(() => songRef.current?.focus());
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!trimmed || busy) return;
 
-    const id = discordId.trim();
-    if (id && !DISCORD_ID.test(id)) {
-      notifyError(new Error("Discord ID — число из 15–25 цифр"), "Проверь ID");
+    if (discordInvalid) {
+      setExtrasOpen(true);
+      notifyError(new Error("Discord ID: число из 15-25 цифр"), "Проверь ID");
       return;
     }
 
-    if (youtubeUrl.trim() && !youtubeVideoId) {
-      notifyError(new Error("Вставь ссылку на обычное видео YouTube"), "Неверная ссылка");
+    if (youtubeInvalid) {
+      setExtrasOpen(true);
+      notifyError(
+        new Error("Вставь ссылку на обычное видео YouTube"),
+        "Неверная ссылка",
+      );
       return;
     }
 
@@ -99,108 +135,90 @@ export function AddEntryForm({ hasSungBefore, onAdd, onBulkAdd, busy }: Props) {
       setSong("");
       setTrack(null);
       setYoutubeUrl("");
+      setExtrasOpen(false);
     }
     nicknameRef.current?.focus();
   }
 
-  async function submitBulk(e: React.FormEvent) {
-    e.preventDefault();
-    const names = bulk
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (names.length === 0 || busy) return;
+  async function submitBulk(e?: React.SyntheticEvent) {
+    e?.preventDefault();
+    if (bulkNames.length === 0 || busy) return;
 
-    const ok = await onBulkAdd(names);
+    const ok = await onBulkAdd(bulkNames);
     if (ok) setBulk("");
   }
 
   return (
-    <>
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <UserPlusIcon className="size-4" weight="bold" /> Записать участника
-          </CardTitle>
+    <Card>
+      <CardHeader className="flex items-center justify-between">
+        <CardTitle>Добавить в очередь</CardTitle>
 
-          <Dialog>
-            <DialogTrigger
-              render={
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 gap-1.5 px-2.5"
+        <CardAction>
+          <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
+            <TabsList>
+              <TabsTrigger value="single">Один</TabsTrigger>
+              <TabsTrigger value="bulk">Списком</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </CardAction>
+      </CardHeader>
+
+      <CardContent>
+        {mode === "single" ? (
+          <form onSubmit={submit} className="space-y-4">
+            {/* 1. Кто */}
+            <Field className="gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <FieldLabel
+                  htmlFor="nickname-input"
+                  className="inline-flex gap-1"
                 >
-                  <UsersIcon weight="bold" />
-                  Списком
-                </Button>
-              }
-            />
+                  Ник <span className="text-destructive">*</span>
+                </FieldLabel>
 
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle className="text-lg font-bold">
-                  Добавить списком
-                </DialogTitle>
-              </DialogHeader>
-
-              <form onSubmit={submitBulk} className="space-y-3">
-                <Textarea
-                  value={bulk}
-                  onChange={(e) => setBulk(e.target.value)}
-                  rows={5}
-                  placeholder={"Ники в строку:\nlonam\ncrazy\ndobribog"}
-                  className="min-h-40 max-h-60"
-                />
-
-                <DialogClose
-                  className="w-full"
-                  render={
-                    <Button
-                      className="w-full"
-                      disabled={busy || !bulk.trim()}
-                      variant={busy || !bulk.trim() ? "secondary" : "default"}
-                      type="submit"
-                    >
-                      Добавить всех
-                    </Button>
-                  }
-                />
-
-                <p className="text-xs text-center text-muted-foreground">
-                  Уже выступавшие попадут в повторные, остальные — в основную.
-                </p>
-              </form>
-            </DialogContent>
-          </Dialog>
-        </CardHeader>
-
-        <CardContent>
-          <form onSubmit={submit} className="space-y-2.5">
-            {/* Никнейм */}
-            <Field className="gap-1.5">
-              <FieldLabel htmlFor="nickname-input">
-                Никнейм <span className="text-destructive">*</span>
-              </FieldLabel>
+                <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  фокус <Kbd>A</Kbd>
+                </span>
+              </div>
 
               <FieldContent>
                 <ParticipantAutocomplete
                   value={nickname}
                   onValueChange={setNickname}
                   onDiscordIdChange={setDiscordId}
+                  onPick={focusSong}
+                  hasSungBefore={hasSungBefore}
                   inputRef={nicknameRef}
                 />
               </FieldContent>
             </Field>
 
-            {/* Тип очереди */}
-            <Field className="gap-1.5">
-              <div className="flex items-center justify-between">
-                <FieldLabel>Очередь</FieldLabel>
+            {/* 2. Что поёт */}
+            <Field className="gap-2">
+              <FieldLabel htmlFor="song-input">Песня</FieldLabel>
 
-                <span className="text-xs text-muted-foreground">
-                  {choice === "auto" ? "Автоопределение на сервере" : "Выбрана вручную"}
-                </span>
+              <FieldContent>
+                <SongAutocomplete
+                  value={song}
+                  onValueChange={setSong}
+                  track={track}
+                  onTrackChange={setTrack}
+                  inputRef={songRef}
+                />
+              </FieldContent>
+            </Field>
+
+            {/* 3. Куда: обычно «Авто», поэтому компактно */}
+            <Field className="gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <FieldLabel>Очередь</FieldLabel>
+                {choice === "auto" && trimmed && (
+                  <span className="text-xs text-muted-foreground">
+                    {suggestRepeat
+                      ? "уже пел(а), уйдёт в повторные"
+                      : "новый участник, уйдёт в основную"}
+                  </span>
+                )}
               </div>
 
               <FieldContent>
@@ -218,89 +236,149 @@ export function AddEntryForm({ hasSungBefore, onAdd, onBulkAdd, busy }: Props) {
               </FieldContent>
             </Field>
 
-            {/* Discord Id */}
-            <Field className="min-w-0 gap-1.5">
-              <FieldLabel htmlFor="discord-id-input">Discord ID</FieldLabel>
-
-              <FieldContent>
-                <Input
-                  id="discord-id-input"
-                  value={discordId}
-                  onChange={(e) => setDiscordId(e.target.value)}
-                  placeholder="Необязательно"
-                  inputMode="numeric"
-                  className="min-w-0"
+            {/* 4. Редко нужное спрятано */}
+            <div className="-mt-1">
+              <Button
+                type="button"
+                className="w-full text-muted-foreground hover:text-foreground"
+                variant="ghost"
+                size="sm"
+                onClick={() => setExtrasOpen((v) => !v)}
+              >
+                <CaretDownIcon
+                  weight="bold"
+                  className={cn(
+                    "size-3.5 transition-transform",
+                    showExtras ? "rotate-180" : "",
+                  )}
                 />
-              </FieldContent>
-            </Field>
+                Видео для караоке и Discord ID
+              </Button>
 
-            {/* Трек */}
-            <Field>
-              <FieldLabel>Трек</FieldLabel>
+              {showExtras && (
+                <div className="mt-3 space-y-4">
+                  <Field className="gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <FieldLabel htmlFor="youtube-video-url">
+                        Ссылка на YouTube
+                      </FieldLabel>
 
-              <FieldContent>
-                <SongAutocomplete
-                  value={song}
-                  onValueChange={setSong}
-                  track={track}
-                  onTrackChange={setTrack}
-                />
-              </FieldContent>
-            </Field>
+                      {youtubeSearchTerm.trim() && (
+                        <Link
+                          href={youtubeSearchUrl(youtubeSearchTerm)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          prefetch={false}
+                          className={cn(
+                            buttonVariants({ variant: "link", size: "xs" }),
+                          )}
+                        >
+                          Найти караоке
+                        </Link>
+                      )}
+                    </div>
+                    <FieldContent>
+                      <Input
+                        id="youtube-video-url"
+                        value={youtubeUrl}
+                        onChange={(event) => setYoutubeUrl(event.target.value)}
+                        placeholder="https://youtu.be/..."
+                        autoComplete="off"
+                        aria-invalid={youtubeInvalid}
+                      />
+                    </FieldContent>
+                    {youtubeInvalid ? (
+                      <p className="text-xs text-destructive">
+                        Не удалось распознать ссылку на видео.
+                      </p>
+                    ) : url ? (
+                      <p className="text-xs text-emerald-600 dark:text-emerald-400">
+                        Ссылка распознана, видео запустится на сайте.
+                      </p>
+                    ) : null}
+                  </Field>
 
-            <Field className="gap-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <FieldLabel htmlFor="youtube-video-url">Видео на YouTube</FieldLabel>
-                {youtubeSearchTerm.trim() && (
-                  <Link
-                    href={youtubeSearchUrl(youtubeSearchTerm)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    prefetch={false}
-                    className="text-xs font-medium text-primary underline underline-offset-4"
-                  >
-                    Найти караоке
-                  </Link>
-                )}
-              </div>
-              <FieldContent>
-                <Input
-                  id="youtube-video-url"
-                  value={youtubeUrl}
-                  onChange={(event) => setYoutubeUrl(event.target.value)}
-                  placeholder="https://youtu.be/… (необязательно)"
-                  autoComplete="off"
-                />
-              </FieldContent>
-              <p className="text-xs leading-5 text-muted-foreground">
-                Вставь ссылку на ролик с YouTube. Когда участник выйдет петь, его можно будет запустить прямо на сайте.
-              </p>
-              {youtubeUrl.trim() && youtubeVideoId && (
-                <p className="text-xs text-emerald-500">Ссылка распознана.</p>
+                  <Field className="min-w-0 gap-2">
+                    <FieldLabel htmlFor="discord-id-input">
+                      Discord ID
+                    </FieldLabel>
+                    <FieldContent>
+                      <Input
+                        id="discord-id-input"
+                        value={discordId}
+                        onChange={(e) => setDiscordId(e.target.value)}
+                        placeholder="Подставляется сам, если участник уже был"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        className="min-w-0"
+                        aria-invalid={discordInvalid}
+                      />
+                    </FieldContent>
+                    {discordInvalid && (
+                      <p className="text-xs text-destructive">
+                        Нужно число из 15-25 цифр.
+                      </p>
+                    )}
+                  </Field>
+                </div>
               )}
-              {youtubeUrl.trim() && !youtubeVideoId && (
-                <p className="text-xs text-destructive">Не удалось распознать ссылку на видео.</p>
-              )}
-            </Field>
-
-            {choice === "auto" && trimmed && (
-              <p className="text-xs leading-5 text-muted-foreground">
-                {suggestRepeat
-                  ? "Участник уже выступал в этом вечере — система предложит повторную очередь."
-                  : "Новое выступление попадёт в основную очередь."}
-              </p>
-            )}
+            </div>
 
             <Button
               type="submit"
+              size="lg"
               disabled={busy || !trimmed}
-              className="w-full mt-2"
+              className="w-full"
             >
               Добавить
+              <Kbd>Enter</Kbd>
             </Button>
           </form>
-        </CardContent>
-      </Card>
-    </>
+        ) : (
+          <form onSubmit={submitBulk} className="space-y-4">
+            <Field className="gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <FieldLabel htmlFor="bulk-input">
+                  Ники, по одному в строке
+                </FieldLabel>
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {bulkNames.length > 0 ? `строк: ${bulkNames.length}` : ""}
+                </span>
+              </div>
+              <FieldContent>
+                <Textarea
+                  id="bulk-input"
+                  value={bulk}
+                  onChange={(e) => setBulk(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                      submitBulk(e);
+                    }
+                  }}
+                  rows={6}
+                  placeholder={"lonam\ncrazy\ndobribog"}
+                  className="max-h-64 min-h-36"
+                />
+              </FieldContent>
+              <p className="text-xs text-muted-foreground">
+                Кто уже выступал, попадёт в повторные, остальные в основную.
+              </p>
+            </Field>
+
+            <Button
+              type="submit"
+              size="lg"
+              disabled={busy || bulkNames.length === 0}
+              className="w-full"
+            >
+              {bulkNames.length > 0
+                ? `Добавить всех (${bulkNames.length})`
+                : "Добавить всех"}
+              <Kbd>Ctrl+Enter</Kbd>
+            </Button>
+          </form>
+        )}
+      </CardContent>
+    </Card>
   );
 }

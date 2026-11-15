@@ -57,10 +57,7 @@ export function errorResponse(error: unknown) {
     return jsonNoStore({ error: error.message }, { status: 400 });
   }
   console.error("Unhandled API error:", error);
-  return jsonNoStore(
-    { error: "Внутренняя ошибка сервера" },
-    { status: 500 },
-  );
+  return jsonNoStore({ error: "Внутренняя ошибка сервера" }, { status: 500 });
 }
 
 export async function ensureHost(): Promise<NextResponse | null> {

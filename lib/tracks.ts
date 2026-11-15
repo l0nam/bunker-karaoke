@@ -47,7 +47,13 @@ export function parseDeezer(json: unknown): Track[] {
     const title = text(item.title);
     const artist = isRecord(item.artist) ? text(item.artist.name) : null;
     const url = httpsUrl(item.link);
-    if ((typeof id !== "number" && typeof id !== "string") || !title || !artist || !url) continue;
+    if (
+      (typeof id !== "number" && typeof id !== "string") ||
+      !title ||
+      !artist ||
+      !url
+    )
+      continue;
 
     const album = isRecord(item.album) ? item.album : null;
     const albumId =
@@ -60,7 +66,9 @@ export function parseDeezer(json: unknown): Track[] {
       title,
       artist,
       url,
-      cover: album ? (httpsUrl(album.cover_medium) ?? httpsUrl(album.cover_small)) : null,
+      cover: album
+        ? (httpsUrl(album.cover_medium) ?? httpsUrl(album.cover_small))
+        : null,
       source: "deezer",
       genre: null,
       albumId,
@@ -80,7 +88,13 @@ export function parseItunes(json: unknown): Track[] {
     const title = text(item.trackName);
     const artist = text(item.artistName);
     const url = httpsUrl(item.trackViewUrl);
-    if ((typeof id !== "number" && typeof id !== "string") || !title || !artist || !url) continue;
+    if (
+      (typeof id !== "number" && typeof id !== "string") ||
+      !title ||
+      !artist ||
+      !url
+    )
+      continue;
 
     tracks.push({
       id: `itunes:${id}`,
@@ -130,7 +144,11 @@ export async function resolveTrackGenre(
     const json = await fetchJson(
       `https://api.deezer.com/album/${encodeURIComponent(albumId)}`,
     );
-    if (!isRecord(json) || !isRecord(json.genres) || !Array.isArray(json.genres.data)) {
+    if (
+      !isRecord(json) ||
+      !isRecord(json.genres) ||
+      !Array.isArray(json.genres.data)
+    ) {
       return null;
     }
 
@@ -155,7 +173,9 @@ export async function resolveTrackGenre(
 
 const deezer: Provider = async (query) =>
   parseDeezer(
-    await fetchJson(`https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=${LIMIT}`),
+    await fetchJson(
+      `https://api.deezer.com/search/track?q=${encodeURIComponent(query)}&limit=${LIMIT}`,
+    ),
   );
 
 const itunes: Provider = async (query) =>
@@ -184,7 +204,8 @@ export async function searchTracks(rawQuery: string): Promise<SearchResult> {
   const query = rawQuery.trim().replace(/\s+/g, " ").toLowerCase();
 
   const hit = cache.get(query);
-  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return { tracks: hit.tracks, failed: false };
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS)
+    return { tracks: hit.tracks, failed: false };
 
   let answered = 0;
   let tracks: Track[] = [];

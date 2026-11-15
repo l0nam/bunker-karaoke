@@ -97,7 +97,6 @@ export function getWaveMood(genre: string | null | undefined): WaveMood {
   return "calm";
 }
 
-
 export interface WaveColors {
   mainHueMin: number;
   mainHueRange: number;
@@ -133,11 +132,26 @@ const GENRE_WAVE_COLORS: {
   },
   {
     keywords: [
-      "lyrical", "lyric", "ballad", "romantic", "slow",
-      "лирика", "лирическая", "лирический", "баллада",
-      "ambient", "classical", "soundtrack", "instrumental",
-      "new age", "acoustic", "folk", "singer songwriter",
-      "lullaby", "meditation", "easy listening",
+      "lyrical",
+      "lyric",
+      "ballad",
+      "romantic",
+      "slow",
+      "лирика",
+      "лирическая",
+      "лирический",
+      "баллада",
+      "ambient",
+      "classical",
+      "soundtrack",
+      "instrumental",
+      "new age",
+      "acoustic",
+      "folk",
+      "singer songwriter",
+      "lullaby",
+      "meditation",
+      "easy listening",
     ],
     colors: {
       mainHueMin: 190,
@@ -150,8 +164,17 @@ const GENRE_WAVE_COLORS: {
   },
   {
     keywords: [
-      "techno", "trance", "house", "electronic", "electronica",
-      "edm", "dance", "drum and bass", "drum bass", "dubstep", "rave",
+      "techno",
+      "trance",
+      "house",
+      "electronic",
+      "electronica",
+      "edm",
+      "dance",
+      "drum and bass",
+      "drum bass",
+      "dubstep",
+      "rave",
     ],
     colors: {
       mainHueMin: 170,
@@ -164,8 +187,15 @@ const GENRE_WAVE_COLORS: {
   },
   {
     keywords: [
-      "rock", "metal", "punk", "grunge", "heavy metal",
-      "death metal", "thrash metal", "metalcore", "hard rock",
+      "rock",
+      "metal",
+      "punk",
+      "grunge",
+      "heavy metal",
+      "death metal",
+      "thrash metal",
+      "metalcore",
+      "hard rock",
     ],
     colors: {
       mainHueMin: 0,
@@ -178,8 +208,14 @@ const GENRE_WAVE_COLORS: {
   },
   {
     keywords: [
-      "hip hop", "rap", "r&b", "soul", "jazz", "funk",
-      "reggae", "blues",
+      "hip hop",
+      "rap",
+      "r&b",
+      "soul",
+      "jazz",
+      "funk",
+      "reggae",
+      "blues",
     ],
     colors: {
       mainHueMin: 265,
@@ -191,7 +227,15 @@ const GENRE_WAVE_COLORS: {
     },
   },
   {
-    keywords: ["pop", "disco", "k-pop", "latin", "country", "alternative", "indie"],
+    keywords: [
+      "pop",
+      "disco",
+      "k-pop",
+      "latin",
+      "country",
+      "alternative",
+      "indie",
+    ],
     colors: {
       mainHueMin: 315,
       mainHueRange: 22,
@@ -204,16 +248,12 @@ const GENRE_WAVE_COLORS: {
 ];
 
 /** Возвращает оттенки только для существующего анимированного переливания. */
-export function getWaveColors(
-  genre: string | null | undefined,
-): WaveColors {
+export function getWaveColors(genre: string | null | undefined): WaveColors {
   if (!genre?.trim()) return DEFAULT_WAVE_COLORS;
 
   const normalized = normalizeGenre(genre);
   const match = GENRE_WAVE_COLORS.find(({ keywords }) =>
-    keywords.some((keyword) =>
-      normalized.includes(normalizeGenre(keyword)),
-    ),
+    keywords.some((keyword) => normalized.includes(normalizeGenre(keyword))),
   );
 
   return match?.colors ?? DEFAULT_WAVE_COLORS;

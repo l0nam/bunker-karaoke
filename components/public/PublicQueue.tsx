@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import {
+  AnimatePresence,
+  MotionConfig,
+  motion,
+  useReducedMotion,
+} from "motion/react";
 import {
   ArchiveBoxIcon,
   BroadcastIcon,
@@ -15,6 +20,7 @@ import { YoutubePlayback } from "@/components/YoutubePlayback";
 import { PublicNavigation } from "@/components/public/PublicNavigation";
 import { useQueue } from "@/hooks/useQueue";
 import { songLabel } from "@/lib/song";
+import { EASE, fadeUp, stagger, swap } from "@/lib/motion";
 import type { QueueEntry } from "@/types/queue";
 import {
   Card,
@@ -28,7 +34,7 @@ import {
 import { cn } from "cn";
 import { Input } from "../ui/input";
 import Link from "next/link";
-import { buttonVariants } from "../ui/button";
+import { Button, buttonVariants } from "../ui/button";
 import { TrackCover } from "../TrackCover";
 import { QueueRow } from "../host/QueueRow";
 import { Spinner } from "../ui/spinner";
@@ -38,6 +44,11 @@ import { Calendar } from "../ui/calendar";
 import { ru } from "date-fns/locale";
 
 const DISCORD_URL = process.env.NEXT_PUBLIC_DISCORD_URL;
+
+// Длительность раскрытия плеера. Должна совпадать с duration-700 у сетки ниже:
+// колонки (CSS) и высота плеера (motion) едут синхронно, одной кривой.
+const STAGE_DURATION = 0.7;
+
 type ArchiveSession = {
   id: string;
   started_at: string | null;
@@ -46,12 +57,16 @@ type ArchiveSession = {
 export function PublicQueue() {
   const { singing, main, repeat, upNext, isActive, session, loading, error } =
     useQueue();
-  const [lookup, setLookup] = useState("");
 
+  const reduce = useReducedMotion();
+
+  const [lookup, setLookup] = useState("");
+  const [youtubeOpen, setYoutubeOpen] = useState(false);
   const [karaokeDates, setKaraokeDates] = useState<Date[]>([]);
 
   useEffect(() => {
     if (loading || (session && isActive)) return;
+
     const controller = new AbortController();
 
     async function loadKaraokeDates() {
@@ -59,11 +74,16 @@ export function PublicQueue() {
         const response = await fetch("/api/archive", {
           signal: controller.signal,
         });
+
         if (!response.ok) return;
+
         const data: { sessions?: ArchiveSession[] } = await response.json();
+
         const dates = (data.sessions ?? []).flatMap(({ started_at }) => {
           if (!started_at) return [];
+
           const date = new Date(started_at);
+
           return Number.isNaN(date.getTime()) ? [] : [date];
         });
 
@@ -80,10 +100,17 @@ export function PublicQueue() {
     return () => controller.abort();
   }, [loading, session, isActive]);
 
+  // Закрываем плеер при смене исполнителя.
+  useEffect(() => {
+    setYoutubeOpen(false);
+  }, [singing?.id]);
+
   const query = lookup.trim().toLowerCase();
+
   const mainIndex = query
     ? main.findIndex((e) => e.nickname.toLowerCase() === query)
     : -1;
+
   const repeatIndex = query
     ? repeat.findIndex((e) => e.nickname.toLowerCase() === query)
     : -1;
@@ -91,94 +118,111 @@ export function PublicQueue() {
   if (loading) {
     return (
       <PublicNavigation>
-        <main className="flex min-h-svh w-full justify-center items-center px-4 py-8 sm:px-6 sm:py-12">
+        <motion.main
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.4, ease: EASE }}
+          className="flex min-h-svh w-full items-center justify-center px-4 py-8 sm:px-6 sm:py-12"
+        >
           <Spinner />
-        </main>
+        </motion.main>
       </PublicNavigation>
     );
   }
 
   const date = new Date();
+
   if (!loading && (!session || !isActive)) {
     return (
       <PublicNavigation active="home">
-        <main className="flex min-h-svh w-full justify-center items-center px-4 py-8 sm:px-6 sm:py-12">
-          <Card className="w-full max-w-xl">
-            <CardHeader className="text-center">
-              <CardTitle className="text-2xl font-bold">
-                {!session ? "Спасибо за вечер!" : "Сейчас караоке на паузе"}
-              </CardTitle>
-              <CardDescription className="max-w-sm text-base mx-auto mt-2 text-foreground">
-                {!session
-                  ? "Караоке подошло к концу. Загляни в песенный архив и вспомни, как проходили наши прошлые вечера."
-                  : "Микрофоны пока отдыхают. Следи за новостями в Discord — там сообщим, когда продолжим петь."}
-              </CardDescription>
-            </CardHeader>
+        <MotionConfig reducedMotion="user">
+          <main className="flex min-h-svh w-full items-center justify-center px-4 py-8 sm:px-6 sm:py-12">
+            <motion.div
+              initial={{ opacity: 0, y: 16, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.6, ease: EASE }}
+              className="w-full max-w-xl"
+            >
+              <Card className="w-full">
+                <CardHeader className="text-center">
+                  <CardTitle className="text-2xl font-bold">
+                    {!session ? "Спасибо за вечер!" : "Сейчас караоке на паузе"}
+                  </CardTitle>
 
-            {!session && (
-              <CardContent>
-                <Calendar
-                  className="mx-auto pointer-events-none select-none"
-                  disableNavigation
-                  mode="single"
-                  selected={date}
-                  locale={ru}
-                  modifiers={{
-                    karaoke: karaokeDates,
-                    weekend: { dayOfWeek: [0, 6] },
-                  }}
-                  modifiersClassNames={{
-                    karaoke: "bg-primary/25 text-primary font-bold",
-                    weekend: "bg-muted/60",
-                  }}
-                />
+                  <CardDescription className="mx-auto mt-2 max-w-sm text-base text-foreground">
+                    {!session
+                      ? "Караоке подошло к концу. Загляни в песенный архив и вспомни, как проходили наши прошлые вечера."
+                      : "Микрофоны пока отдыхают. Следи за новостями в Discord — там сообщим, когда продолжим петь."}
+                  </CardDescription>
+                </CardHeader>
 
-                <div className="mt-4 flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-2">
-                    <span className="size-2.5 rounded-full bg-primary" />
-                    Сегодня
-                  </span>
+                {!session && (
+                  <CardContent>
+                    <Calendar
+                      className="pointer-events-none mx-auto select-none"
+                      disableNavigation
+                      mode="single"
+                      selected={date}
+                      locale={ru}
+                      modifiers={{
+                        karaoke: karaokeDates,
+                        weekend: { dayOfWeek: [0, 6] },
+                      }}
+                      modifiersClassNames={{
+                        karaoke: "bg-primary/25 text-primary font-bold",
+                        weekend: "bg-muted/60",
+                      }}
+                    />
 
-                  <span className="flex items-center gap-2">
-                    <span className="size-2.5 rounded-full bg-primary/50" />
-                    Караоке состоялось
-                  </span>
+                    <div className="mt-4 flex flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-2">
+                        <span className="size-2.5 rounded-full bg-primary" />
+                        Сегодня
+                      </span>
 
-                  <span className="flex items-center gap-2">
-                    <span className="size-2.5 rounded-full bg-muted" />
-                    Выходные
-                  </span>
-                </div>
+                      <span className="flex items-center gap-2">
+                        <span className="size-2.5 rounded-full bg-primary/50" />
+                        Караоке состоялось
+                      </span>
 
-                <p className="mt-3 text-center text-sm">
-                  Обычно встречаемся по выходным. Следи за анонсами в Discord!
-                </p>
-              </CardContent>
-            )}
+                      <span className="flex items-center gap-2">
+                        <span className="size-2.5 rounded-full bg-muted" />
+                        Выходные
+                      </span>
+                    </div>
 
-            <CardFooter className="mx-auto flex flex-col gap-2">
-              <Link
-                href="/archive"
-                className={cn(buttonVariants({ variant: "default" }))}
-              >
-                <ArchiveBoxIcon weight="bold" />
-                Открыть песенный архив
-              </Link>
+                    <p className="mt-3 text-center text-sm">
+                      Обычно встречаемся по выходным. Следи за анонсами в
+                      Discord!
+                    </p>
+                  </CardContent>
+                )}
 
-              {DISCORD_URL && (
-                <Link
-                  href={DISCORD_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={cn(buttonVariants({ variant: "secondary" }))}
-                >
-                  <DiscordLogoIcon weight="fill" />
-                  Новости в Discord
-                </Link>
-              )}
-            </CardFooter>
-          </Card>
-        </main>
+                <CardFooter className="mx-auto flex flex-col gap-2">
+                  <Link
+                    href="/archive"
+                    className={cn(buttonVariants({ variant: "default" }))}
+                  >
+                    <ArchiveBoxIcon weight="bold" />
+                    Открыть песенный архив
+                  </Link>
+
+                  {DISCORD_URL && (
+                    <Link
+                      href={DISCORD_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={cn(buttonVariants({ variant: "secondary" }))}
+                    >
+                      <DiscordLogoIcon weight="fill" />
+                      Новости в Discord
+                    </Link>
+                  )}
+                </CardFooter>
+              </Card>
+            </motion.div>
+          </main>
+        </MotionConfig>
       </PublicNavigation>
     );
   }
@@ -217,231 +261,333 @@ export function PublicQueue() {
           }. Общая позиция — №${overallPosition}.`
         : "Тебя пока нет в очереди. Записаться можно в чате трибуны.";
 
+  const playerOpen = youtubeOpen && Boolean(singing?.song_youtube_id);
+
+  // 0, если пользователь просит уменьшить анимацию.
+  const t = (seconds: number) => (reduce ? 0 : seconds);
+
   return (
     <PublicNavigation active="home">
-      <main className="mx-auto flex min-h-svh w-full max-w-7xl flex-col justify-center px-4 py-8 sm:px-6 sm:py-12">
-        <header className="flex flex-col text-center">
-          <h1 className="text-4xl font-bold font-heading text-primary sm:text-5xl">
-            Бункер-оке
-          </h1>
-          <p className="mx-auto mt-3.5 max-w-lg">
-            Здесь видно, кто сейчас поёт и всю дальшейшую очередь. Хочешь
-            попеть? Записывайся в чате трибуны!
-          </p>
-        </header>
+      <MotionConfig reducedMotion="user">
+        <motion.main
+          variants={stagger}
+          initial="hidden"
+          animate="show"
+          className="mx-auto flex min-h-svh w-full max-w-7xl flex-col justify-center px-4 py-8 sm:px-6 sm:py-12"
+        >
+          <motion.header
+            variants={fadeUp}
+            className="flex flex-col text-center"
+          >
+            <h1 className="font-heading text-4xl font-bold text-primary sm:text-5xl">
+              Бункер-оке
+            </h1>
 
-        {error && (
-          <div className="mt-5 rounded-lg bg-destructive/10 p-4 text-sm text-destructive ring-1 ring-destructive/30">
-            Не удалось загрузить очередь: {error}
-          </div>
-        )}
+            <p className="mx-auto mt-3.5 max-w-lg">
+              Здесь видно, кто сейчас поёт и всю дальнейшую очередь. Хочешь
+              попеть? Записывайся в чате трибуны!
+            </p>
+          </motion.header>
 
-        {/* Сейчас поёт */}
-        <Card className="relative isolate mt-5 overflow-hidden border-rose-200 bg-gradient-to-br from-rose-100 via-pink-50 to-violet-100 text-zinc-900 dark:border-pink-500/30 dark:from-[#211420] dark:via-[#170e1c] dark:to-[#12121a] dark:text-white">
-          <SingingWave
-            active={Boolean(singing)}
-            trackKey={singing?.id ?? singing?.nickname ?? "unknown-track"}
-            mood={getWaveMood(singing?.song_genre)}
-            colors={getWaveColors(singing?.song_genre)}
-          />
-          <CardHeader className="relative z-10">
-            <CardTitle className="flex items-center gap-2">
-              <MicrophoneStageIcon className="size-4" weight="bold" />
-              Сейчас поёт
-            </CardTitle>
-          </CardHeader>
+          <AnimatePresence initial={false}>
+            {error && (
+              <motion.div
+                key="error"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.4, ease: EASE }}
+                className="overflow-hidden"
+              >
+                <div className="mt-5 rounded-lg bg-destructive/10 p-4 text-sm text-destructive ring-1 ring-destructive/30">
+                  Не удалось загрузить очередь: {error}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          <CardContent className="relative z-10">
-            {loading ? (
-              <div className="h-27 w-full animate-pulse rounded-md bg-white/10" />
-            ) : (
-              <AnimatePresence mode="wait" initial={false}>
-                {singing ? (
-                  <motion.div
-                    key={singing.id}
-                    initial={{
-                      opacity: 0,
-                      y: 14,
-                      scale: 0.98,
-                      filter: "blur(8px)",
-                    }}
-                    animate={{
-                      opacity: 1,
-                      y: 0,
-                      scale: 1,
-                      filter: "blur(0px)",
-                    }}
-                    exit={{
-                      opacity: 0,
-                      y: -8,
-                      scale: 0.98,
-                      filter: "blur(6px)",
-                    }}
-                    transition={{ duration: 0.4, ease: "easeOut" }}
-                    className="flex flex-wrap items-center gap-4"
-                  >
-                    {singing.song_cover && (
+          {/*
+            Сцена «Сейчас поёт» + плеер.
+
+            Десктоп (lg+): две колонки. Закрыто: [1fr 0fr], открыто: [1fr 1fr].
+            Колонки анимирует CSS, высоту плеера motion (0 -> auto). Строка сетки
+            всегда равна max(карточка, плеер), а карточка растягивается на всю
+            строку (align-items: stretch), поэтому высоты совпадают на каждом кадре,
+            без JS-замеров и без скачков.
+
+            Мобильный: одна колонка, плеер раскрывается вниз по высоте.
+
+            @container нужен, чтобы плеер имел постоянную ширину (cqw) и не
+            перерисовывал iframe, пока колонка едет: ширина колонки только
+            «открывает» его, как шторка.
+          */}
+          <motion.div
+            variants={fadeUp}
+            className={cn(
+              "@container mt-5 grid grid-cols-1 lg:transition-[grid-template-columns,column-gap] lg:duration-700 lg:ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+              playerOpen
+                ? "lg:grid-cols-[1fr_1fr] lg:gap-x-5"
+                : "lg:grid-cols-[1fr_0fr] lg:gap-x-0",
+            )}
+          >
+            {/* Карточка исполнителя: тянется на высоту строки */}
+            <div className="min-w-0">
+              <Card className="relative isolate flex h-full flex-col overflow-hidden">
+                <SingingWave
+                  active={Boolean(singing)}
+                  trackKey={singing?.id ?? singing?.nickname ?? "unknown-track"}
+                  mood={getWaveMood(singing?.song_genre)}
+                  colors={getWaveColors(singing?.song_genre)}
+                />
+
+                <CardHeader className="relative z-10 flex flex-row items-center justify-between gap-3">
+                  <CardTitle className="flex items-center gap-2">
+                    <MicrophoneStageIcon className="size-4" weight="bold" />
+                    Сейчас поёт
+                  </CardTitle>
+
+                  <AnimatePresence initial={false}>
+                    {singing?.song_youtube_id && !youtubeOpen && (
                       <motion.div
-                        initial={{ opacity: 0, scale: 0.85, rotate: -5 }}
-                        animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                        transition={{
-                          duration: 0.45,
-                          delay: 0.08,
-                          ease: "easeOut",
-                        }}
+                        key="listen"
+                        initial={{ opacity: 0, scale: 0.94 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.94 }}
+                        transition={{ duration: 0.25, ease: EASE }}
                       >
-                        <TrackCover
-                          src={singing.song_cover}
-                          title={singing.song}
-                          artist={singing.song_artist}
-                        />
+                        <CardAction>
+                          <Button
+                            onClick={() => setYoutubeOpen(true)}
+                            variant="outline"
+                            size="sm"
+                          >
+                            Слушать на сайте
+                          </Button>
+                        </CardAction>
                       </motion.div>
                     )}
+                  </AnimatePresence>
+                </CardHeader>
 
-                    <div className="min-w-0">
-                      <motion.p
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.32, delay: 0.1 }}
-                        className="font-heading text-3xl font-bold sm:text-4xl"
-                      >
-                        {singing.nickname}
-                      </motion.p>
+                <CardContent className="relative z-10 flex min-h-0 flex-1 flex-col">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={singing?.id ?? "empty"}
+                      {...swap}
+                      className="flex flex-1 flex-col"
+                    >
+                      {singing ? (
+                        <>
+                          <div
+                            className={cn(
+                              youtubeOpen
+                                ? "flex h-full justify-start items-center gap-5"
+                                : "my-auto flex min-w-0 items-center gap-4",
+                            )}
+                          >
+                            {singing.song_cover && (
+                              <TrackCover
+                                src={singing.song_cover}
+                                title={singing.song}
+                                artist={singing.song_artist}
+                                className={cn(
+                                  "inline-flex",
+                                  youtubeOpen && "md:size-40!",
+                                )}
+                              />
+                            )}
 
-                      {songLabel(singing) && (
-                        <motion.p
-                          initial={{ opacity: 0, y: 8 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.32, delay: 0.18 }}
-                          className="flex items-center gap-2 text-lg"
-                        >
-                          <MusicNotesSimpleIcon
-                            className="size-4 shrink-0"
-                            weight="bold"
-                          />
-                          {songLabel(singing)}
-                        </motion.p>
+                            <div className={cn("min-w-0")}>
+                              <p className="wrap-break-word font-heading text-3xl font-bold sm:text-4xl">
+                                {singing.nickname}
+                              </p>
+
+                              {songLabel(singing) && (
+                                <p className="mt-1 flex items-center gap-2 text-base sm:text-lg">
+                                  <MusicNotesSimpleIcon
+                                    className="size-4 shrink-0"
+                                    weight="bold"
+                                  />
+
+                                  <span className="min-w-0 wrap-break-word">
+                                    {songLabel(singing)}
+                                  </span>
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="mt-5 empty:hidden">
+                            <SongLinks entry={singing} />
+                          </div>
+                        </>
+                      ) : (
+                        <p className="my-auto text-xl text-muted-foreground">
+                          Пока никто не поёт
+                        </p>
                       )}
+                    </motion.div>
+                  </AnimatePresence>
+                </CardContent>
+              </Card>
+            </div>
 
-                      <motion.div
-                        initial={{ opacity: 0, y: 7 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.3, delay: 0.26 }}
-                        className="mt-2.5"
-                      >
-                        <SongLinks entry={singing} />
-                        {singing.song_youtube_id && (
-                          <YoutubePlayback
-                            className="mt-3 max-w-xl"
-                            videoId={singing.song_youtube_id}
-                            title={singing.song}
-                            artist={singing.song_artist}
-                          />
-                        )}
-                      </motion.div>
+            {/*
+              Слот плеера. overflow-hidden работает как шторка для колонки;
+              -m-1 + p-1 оставляют по 4px воздуха, чтобы не срезались ring и тень.
+            */}
+            <div className="-m-1 min-w-0 overflow-hidden p-1">
+              <AnimatePresence initial={false}>
+                {playerOpen && singing?.song_youtube_id && (
+                  <motion.div
+                    key={singing.id}
+                    style={{ transformOrigin: "top left" }}
+                    initial={{ height: 0, opacity: 0, scale: 0.985 }}
+                    animate={{
+                      height: "auto",
+                      opacity: 1,
+                      scale: 1,
+                      transition: {
+                        height: { duration: t(STAGE_DURATION), ease: EASE },
+                        scale: { duration: t(STAGE_DURATION), ease: EASE },
+                        opacity: {
+                          duration: t(0.5),
+                          ease: EASE,
+                          delay: t(0.12),
+                        },
+                      },
+                    }}
+                    exit={{
+                      height: 0,
+                      opacity: 0,
+                      scale: 0.985,
+                      transition: {
+                        height: { duration: t(0.6), ease: EASE },
+                        scale: { duration: t(0.6), ease: EASE },
+                        opacity: { duration: t(0.25), ease: "easeOut" },
+                      },
+                    }}
+                  >
+                    {/* Постоянная ширина: на мобильном вся, на десктопе ровно половина сцены. */}
+                    <div className="w-full pt-5 lg:w-[calc((100cqw-1.25rem)/2)] lg:pt-0">
+                      <YoutubePlayback
+                        videoId={singing.song_youtube_id}
+                        title={singing.song}
+                        artist={singing.song_artist}
+                        onClose={() => setYoutubeOpen(false)}
+                      />
                     </div>
                   </motion.div>
-                ) : (
-                  <motion.p
-                    key="empty"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -5 }}
-                    transition={{ duration: 0.22 }}
-                    className="text-xl text-muted-foreground"
-                  >
-                    Пока никто не поёт
-                  </motion.p>
                 )}
               </AnimatePresence>
-            )}
-          </CardContent>
-        </Card>
+            </div>
+          </motion.div>
 
-        <div className="mt-5 grid gap-5 md:grid-cols-2">
-          {/* Дальше */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <BroadcastIcon className="size-4" weight="bold" /> Дальше
-              </CardTitle>
-            </CardHeader>
+          <motion.div
+            variants={fadeUp}
+            className="mt-5 grid gap-5 md:grid-cols-2"
+          >
+            {/* Дальше */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <BroadcastIcon className="size-4" weight="bold" />
+                  Дальше
+                </CardTitle>
+              </CardHeader>
 
-            <CardContent>
-              {upNext ? (
-                <QueueRow
-                  entry={upNext}
-                  numberless
-                  showFullName
-                  actions={<SongLinks entry={upNext} compact />}
+              <CardContent>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div key={upNext?.id ?? "empty"} {...swap}>
+                    {upNext ? (
+                      <QueueRow
+                        entry={upNext}
+                        numberless
+                        showFullName
+                        actions={<SongLinks entry={upNext} compact />}
+                      />
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        Очередь пуста. Самое время записаться!
+                      </p>
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+              </CardContent>
+            </Card>
+
+            {/* Поиск себя */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <UsersIcon className="size-4" weight="bold" />
+                  Где я в очереди?
+                </CardTitle>
+              </CardHeader>
+
+              <CardContent>
+                <Input
+                  value={lookup}
+                  onChange={(event) => setLookup(event.target.value)}
+                  placeholder="Введи свой ник"
                 />
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  Очередь пуста. Самое время записаться!
-                </p>
-              )}
-            </CardContent>
-          </Card>
 
-          {/* Поиск себя */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <UsersIcon className="size-4" weight="bold" /> Где я в очереди?
-              </CardTitle>
-            </CardHeader>
+                <AnimatePresence initial={false}>
+                  {lookupMessage && (
+                    <motion.div
+                      key="lookup"
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.4, ease: EASE }}
+                      className="overflow-hidden"
+                    >
+                      <AnimatePresence mode="wait" initial={false}>
+                        <motion.p
+                          key={lookupMessage}
+                          {...swap}
+                          className="pt-3 text-muted-foreground"
+                        >
+                          {lookupMessage}
+                        </motion.p>
+                      </AnimatePresence>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
 
-            <CardContent>
-              <Input
-                value={lookup}
-                onChange={(event) => setLookup(event.target.value)}
-                placeholder="Введи свой ник"
-              />
-
-              <AnimatePresence mode="wait" initial={false}>
-                {lookupMessage && (
-                  <motion.p
-                    key={lookupMessage}
-                    initial={{ opacity: 0, y: 5, filter: "blur(3px)" }}
-                    animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                    exit={{ opacity: 0, y: -5, filter: "blur(3px)" }}
-                    transition={{ duration: 0.2, ease: "easeOut" }}
-                    className="text-muted-foreground"
+                {DISCORD_URL && (
+                  <Link
+                    href={DISCORD_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={cn(buttonVariants({ variant: "default" }))}
                   >
-                    {lookupMessage}
-                  </motion.p>
+                    Открыть Discord
+                  </Link>
                 )}
-              </AnimatePresence>
+              </CardContent>
+            </Card>
+          </motion.div>
 
-              {DISCORD_URL && (
-                <Link
-                  href={DISCORD_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={cn(buttonVariants({ variant: "default" }))}
-                >
-                  Открыть Discord
-                </Link>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+          {/* Полные списки */}
+          <motion.div
+            variants={fadeUp}
+            className="mt-5 grid gap-6 md:grid-cols-2"
+          >
+            <FullList
+              title="Основная очередь"
+              hint="Первые выступления, приоритет"
+              entries={main}
+            />
 
-        {/* Полные списки */}
-        <div className="mt-5 grid gap-6 md:grid-cols-2">
-          <FullList
-            title="Основная очередь"
-            hint="Первые выступления, приоритет"
-            entries={main}
-          />
-
-          <FullList
-            title="Повторные участники"
-            hint="Выступают, когда основная очередь пуста"
-            entries={repeat}
-          />
-        </div>
-      </main>
+            <FullList
+              title="Повторные участники"
+              hint="Выступают, когда основная очередь пуста"
+              entries={repeat}
+            />
+          </motion.div>
+        </motion.main>
+      </MotionConfig>
     </PublicNavigation>
   );
 }
@@ -460,6 +606,7 @@ function FullList({
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         <CardDescription>{hint}</CardDescription>
+
         <CardAction className="grid size-7 place-items-center rounded bg-muted">
           {entries.length}
         </CardAction>
@@ -470,15 +617,25 @@ function FullList({
           <p className="mx-auto py-5 text-sm text-muted-foreground">Пусто</p>
         ) : (
           <ol className="max-h-96 space-y-2 overflow-y-auto">
-            {entries.map((entry, index) => (
-              <QueueRow
-                key={entry.id}
-                entry={entry}
-                index={index + 1}
-                showFullName
-                actions={<SongLinks entry={entry} compact />}
-              />
-            ))}
+            <AnimatePresence initial={false}>
+              {entries.map((entry, index) => (
+                <motion.li
+                  key={entry.id}
+                  layout="position"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.97 }}
+                  transition={{ duration: 0.35, ease: EASE }}
+                >
+                  <QueueRow
+                    entry={entry}
+                    index={index + 1}
+                    showFullName
+                    actions={<SongLinks entry={entry} compact />}
+                  />
+                </motion.li>
+              ))}
+            </AnimatePresence>
           </ol>
         )}
       </CardContent>

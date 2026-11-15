@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { Ref } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { CheckCircleIcon, MusicNotesSimpleIcon } from "@phosphor-icons/react";
 import { api } from "@/lib/api";
@@ -10,12 +11,14 @@ import type { Track } from "@/types/queue";
 import { Spinner } from "../ui/spinner";
 import { Input } from "../ui/input";
 import { TrackCover } from "../TrackCover";
+import { Badge } from "../ui/badge";
 
 interface Props {
   value: string;
   onValueChange: (text: string) => void;
   track: Track | null;
   onTrackChange: (track: Track | null) => void;
+  inputRef?: Ref<HTMLInputElement>;
 }
 
 const MIN_CHARS = 2;
@@ -41,6 +44,7 @@ export function SongAutocomplete({
   onValueChange,
   track,
   onTrackChange,
+  inputRef,
 }: Props) {
   const [open, setOpen] = useState(false);
 
@@ -95,8 +99,11 @@ export function SongAutocomplete({
           <Autocomplete.Input
             render={
               <Input
-                placeholder="Начни вводить название песни..."
-                className="h-10 w-full pl-11 pr-10"
+                ref={inputRef}
+                id="song-input"
+                autoComplete="off"
+                placeholder="Название или исполнитель"
+                className="h-11 w-full pl-11 pr-10"
               />
             }
           />
@@ -110,15 +117,15 @@ export function SongAutocomplete({
 
         <Autocomplete.Portal>
           <Autocomplete.Positioner sideOffset={6} className="z-50 outline-none">
-            <Autocomplete.Popup className="w-(--anchor-width) overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg">
-              <Autocomplete.Empty className="flex items-center justify-center gap-2 text-center text-sm text-muted-foreground">
+            <Autocomplete.Popup className="w-(--anchor-width) overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg">
+              <Autocomplete.Empty className="flex items-center justify-center gap-2 px-3 py-3 text-center text-sm text-muted-foreground empty:hidden">
                 {loading ? (
                   <>
                     <Spinner className="size-4" />
                     Ищем треки...
                   </>
                 ) : (
-                  "Трек не найден. Можешь оставить своё название."
+                  "Трек не найден. Останется то, что ты ввёл."
                 )}
               </Autocomplete.Empty>
 
@@ -128,7 +135,7 @@ export function SongAutocomplete({
                     key={item.id}
                     value={item}
                     onClick={() => pick(item)}
-                    className="flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 outline-none data-highlighted:bg-accent"
+                    className="flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-2 outline-none data-highlighted:bg-accent"
                   >
                     {item.cover ? (
                       <TrackCover
@@ -154,9 +161,9 @@ export function SongAutocomplete({
                       </span>
                     </span>
 
-                    <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    <Badge variant="secondary">
                       {SOURCE_NAMES[item.source]}
-                    </span>
+                    </Badge>
                   </Autocomplete.Item>
                 )}
               </Autocomplete.List>
@@ -166,7 +173,7 @@ export function SongAutocomplete({
       </Autocomplete.Root>
 
       {track && (
-        <p className="mt-0.5 flex items-center gap-1.5 text-sm text-emerald-500">
+        <p className="mt-1.5 flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
           <CheckCircleIcon weight="fill" className="size-4" />
           Трек выбран, ссылка появится на главной
         </p>
