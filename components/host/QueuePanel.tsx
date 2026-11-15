@@ -31,6 +31,7 @@ import {
   DialogTrigger,
 } from "../ui/dialog";
 import { ThemeToggle } from "../ThemeToggle";
+import { Badge } from "../ui/badge";
 
 export function QueuePanel() {
   const router = useRouter();
@@ -249,13 +250,15 @@ export function QueuePanel() {
       {/* Верхняя панель: статус вечера и редкие действия */}
       <header className="sticky top-0 z-40 border-b bg-background">
         <div className="mx-auto flex w-full max-w-375 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="inline-flex min-w-0 items-center gap-3">
             <h1 className="font-heading text-lg font-bold sm:text-xl">
               Панель ведущего
             </h1>
+
             <StatusPill hasSession={!!session} isActive={isActive} />
+
             {startedAt && (
-              <span className="hidden text-sm tabular-nums text-muted-foreground sm:inline">
+              <span className="hidden text-sm text-muted-foreground sm:inline">
                 с {startedAt}
               </span>
             )}
@@ -439,25 +442,17 @@ function StatusPill({
   isActive: boolean;
 }) {
   if (!hasSession) {
-    return (
-      <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-        Вечер не начат
-      </span>
-    );
+    return <Badge variant="secondary">Вечер не начат</Badge>;
   }
 
   if (!isActive) {
-    return (
-      <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-foreground">
-        Пауза
-      </span>
-    );
+    return <Badge variant="secondary">Пауза</Badge>;
   }
 
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-      <span className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
+    <Badge>
+      <span className="size-1.5 rounded-full bg-white motion-safe:animate-pulse" />
       В эфире
-    </span>
+    </Badge>
   );
 }
